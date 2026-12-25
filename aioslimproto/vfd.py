@@ -35,9 +35,10 @@ def render_vfd(
     *,
     scroll: bool = False,
     viewport: int | None = None,
+    font_dir: str | None = None,
 ) -> tuple[Image.Image, Image.Image | None] | None:
     """Render the static screen and, when supported, a separate scrolling title."""
-    if not (directory := os.getenv("SLIMPROTO_FONT_DIR")):
+    if not (directory := font_dir or os.getenv("SLIMPROTO_FONT_DIR")):
         return None
     root = Path(directory)
     suffix = "_n" if width == 160 else ""

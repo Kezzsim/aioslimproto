@@ -68,6 +68,7 @@ class SlimProtoDisplay:
 
     disabled: bool = False
     native_scroll: bool = False
+    font_dir: str | None = None
     _reserved: int = 0
     _last_reserved: int = 0
     height: int = 32
@@ -130,7 +131,9 @@ class SlimProtoDisplay:
     async def show_volume(self, level: int) -> None:
         """Display a numeric level with a proportional bar on the second line."""
         label = f"Volume: {level}"
-        frame = await asyncio.to_thread(render_vfd, self.width, label, "", "")
+        frame = await asyncio.to_thread(
+            render_vfd, self.width, label, "", "", font_dir=self.font_dir
+        )
         if frame is None:
             await self.set_lines("Volume", str(level))
             return
@@ -172,6 +175,7 @@ class SlimProtoDisplay:
                 *content,
                 scroll=self.native_scroll,
                 viewport=self.width - self._reserved,
+                font_dir=self.font_dir,
             )
             if frame:
                 image, scrolling = frame

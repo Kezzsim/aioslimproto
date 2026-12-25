@@ -219,6 +219,7 @@ class SlimClient:
         width: int | None = None,
         visualisation: VisualisationType | None = None,
         disabled: bool | None = None,
+        font_dir: str | None = None,
     ) -> None:
         """Configure display settings for this client (optional feature)."""
         if width is not None:
@@ -227,6 +228,12 @@ class SlimClient:
             self.display_control.visualisation_type = visualisation
         if disabled is not None:
             self.display_control.disabled = disabled
+        if font_dir and self.display_control.font_dir != font_dir:
+            self.display_control.font_dir = font_dir
+            # The current clock or title may already be cached in the fallback font.
+            self.display_control.last_line_one = ""
+            self.display_control.last_line_two = ""
+            self.display_control.last_fullscreen_line = ""
         if (
             self.device_type in ("boom", "squeezebox2")
             and self.state == PlayerState.PLAYING

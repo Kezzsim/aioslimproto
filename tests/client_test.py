@@ -84,6 +84,17 @@ async def test_classic_hardware_capabilities(client: SlimClient, model: str) -> 
 
 
 @pytest.mark.asyncio
+async def test_loading_fonts_redraws_the_same_minute(client: SlimClient) -> None:
+    """A host-supplied font directory invalidates cached display content once."""
+    display = client.display_control
+    display._render_display = AsyncMock()  # noqa: SLF001
+    await client.configure_display()
+    await client.configure_display(font_dir="/cached/graphics")
+    assert display.font_dir == "/cached/graphics"
+    assert display._render_display.await_count == 2  # noqa: SLF001
+
+
+@pytest.mark.asyncio
 async def test_stopped_track_does_not_cover_clock(client: SlimClient) -> None:
     """A retained queue item should not leave its title on the idle VFD."""
     client._powered = True  # noqa: SLF001
