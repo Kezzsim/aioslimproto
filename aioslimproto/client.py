@@ -69,6 +69,8 @@ from .volume import SlimProtoVolume
 class SlimClient:
     """SLIMProto socket client."""
 
+    _last_ir: tuple[int, int, int] | None = None
+
     def __init__(
         self,
         reader: StreamReader,
@@ -249,11 +251,15 @@ class SlimClient:
     @property
     def max_sample_rate(self) -> int:
         """Return max sample rate supported by the player."""
+        if self.device_type in ("boom", "squeezebox2"):
+            return min(48000, int(self._capabilities.get("MaxSampleRate", "48000")))
         return self._capabilities.get("MaxSampleRate", FALLBACK_SAMPLE_RATE)
 
     @property
     def supported_codecs(self) -> list[str]:
         """Return supported codecs by the player."""
+        if self.device_type in ("boom", "squeezebox2"):
+            return ["ogg", "flc", "aif", "pcm", "mp3"]
         return self._capabilities.get("SupportedCodecs", FALLBACK_CODECS)
 
     @property
@@ -1081,6 +1087,9 @@ class SlimClient:
         if button == ButtonCode.VOLUME_DOWN:
             asyncio.create_task(self.volume_down())
             return
+        if button == ButtonCode.VOLUME_UP:
+            asyncio.create_task(self.volume_up())
+            return
         # forward all other
         self.callback(
             self,
@@ -1112,6 +1121,30 @@ class SlimClient:
             },
         )
 
+    def _ir_repeat(self, code: int, timestamp: int) -> bool:
+        """Filter duplicate IR frames while allowing held arrows to scroll."""
+        previous = self._last_ir
+        # LMS Slim/Hardware/IR.pm uses 140 ms to distinguish a new press.
+        if previous and code == previous[0] and (timestamp - previous[1]) % 2**32 < 140:
+            self._last_ir = (code, timestamp, previous[2])
+            if code in (RemoteCode.UP, RemoteCode.DOWN):
+                return (timestamp - previous[2]) % 2**32 < 400
+            return code in (
+                RemoteCode.LEFT,
+                RemoteCode.RIGHT,
+                RemoteCode.PLAY,
+                RemoteCode.PAUSE,
+                RemoteCode.FORWARD,
+                RemoteCode.REWIND,
+                RemoteCode.POWER,
+                RemoteCode.SLEEP,
+                RemoteCode.ADD,
+                RemoteCode.NOW_PLAYING,
+                RemoteCode.BROWSE,
+            )
+        self._last_ir = (code, timestamp, timestamp)
+        return False
+
     def _process_ir(self, data: bytes) -> None:
         """Handle 'ir' command from client."""
         # format for IR:
@@ -1121,6 +1154,10 @@ class SlimClient:
         # [4]   the IR code, up to 32 bits
         timestamp, code = struct.unpack("!LxxL", data)
         self.logger.debug("IR received - position: %s - code: %s", timestamp, code)
+        if self.device_type in ("boom", "squeezebox2") and self._ir_repeat(
+            code, timestamp
+        ):
+            return
         # handle common buttons
         if code == RemoteCode.POWER:
             asyncio.create_task(self.toggle_power())
@@ -1525,8 +1562,11 @@ class SlimClient:
                 )
             elif len(data) == 5:
                 display_width, display_height = struct.unpack("!HH", data[1:])
+            elif len(data) == 3:
+                (display_width,) = struct.unpack("!H", data[1:])
+                display_height = 32
             else:
-                display_width = struct.unpack("!H", data[1:])
+                return
             if display_width:
                 self.display_control.width = display_width
             if display_height:
@@ -1535,12 +1575,6 @@ class SlimClient:
             # If player reports a display resolution with a value of 0
             if display_width == 0 or display_height == 0:
                 self.display_control.disabled = True
-                # Disable the display
-            elif self.display_control.width != display_width:
-                # If the display resolution reported by the player doesn't match
-                # the display resolution we're currently using
-                self.display_control.width = display_width
-                # Update the display width
 
             # Trigger an event callback for "PLAYER_DISPLAY_RESOLUTION"
             resolution = f"{display_width} x {display_height}"

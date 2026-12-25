@@ -74,6 +74,15 @@ def _frame(operation: bytes, payload: bytes) -> bytes:
     return operation + struct.pack("!I", len(payload)) + payload
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["boom", "squeezebox2"])
+async def test_classic_hardware_capabilities(client: SlimClient, model: str) -> None:
+    """Legacy hardware has native FLAC and a 48 kHz ceiling even without HELO tags."""
+    client._device_type = model  # noqa: SLF001
+    assert client.max_sample_rate == 48000
+    assert "flc" in client.supported_codecs
+
+
 class TestPromoteNextMediaOnStmu:
     """STMu (decoder underrun) can race ahead of the STMd that normally promotes."""
 
@@ -273,6 +282,23 @@ def _button_events(client: SlimClient) -> list[dict[str, int | str]]:
         event_call.args[2]
         for event_call in callback.call_args_list
         if event_call.args[1] == EventType.PLAYER_BTN_EVENT
+    ]
+
+
+@pytest.mark.asyncio
+async def test_boom_ir_repeat_filter(client: SlimClient) -> None:
+    """Reject repeated selections across tick wrap, but allow scrolling and new taps."""
+    client._device_type = "boom"  # noqa: SLF001
+    for tick in (0xFFFFFFF0, 90, 195, 345):
+        _press(client, "ir", "RIGHT", tick)
+    for tick in (500, 600, 700, 800, 900, 1000):
+        _press(client, "ir", "DOWN", tick)
+    assert [event["timestamp"] for event in _button_events(client)] == [
+        0xFFFFFFF0,
+        345,
+        500,
+        900,
+        1000,
     ]
 
 
