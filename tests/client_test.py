@@ -83,6 +83,37 @@ async def test_classic_hardware_capabilities(client: SlimClient, model: str) -> 
     assert "flc" in client.supported_codecs
 
 
+@pytest.mark.asyncio
+async def test_stopped_track_does_not_cover_clock(client: SlimClient) -> None:
+    """A retained queue item should not leave its title on the idle VFD."""
+    client._powered = True  # noqa: SLF001
+    client._state = PlayerState.STOPPED  # noqa: SLF001
+    client._current_media = MediaDetails(url=_TRACK_URL)  # noqa: SLF001
+    lines = AsyncMock()
+    client.display_control.set_lines = lines
+    await client._render_display()  # noqa: SLF001
+    assert lines.await_args is not None
+    assert ":" in lines.await_args.kwargs["fullscreen"]
+
+
+@pytest.mark.asyncio
+async def test_menu_survives_heartbeat(client: SlimClient) -> None:
+    """A foreground menu owns the screen until closed or timed out."""
+    client._powered = True  # noqa: SLF001
+    client._state = PlayerState.PLAYING  # noqa: SLF001
+    display = client.display_control
+    display.set_visualization = AsyncMock()
+    display.set_lines = AsyncMock()
+    await client.show_menu("Artist", "Tokyo")
+    await client._render_display()  # noqa: SLF001
+    display.set_lines.assert_awaited_with("Artist", "Tokyo")
+    display.set_visualization.assert_awaited_once_with(False)  # noqa: FBT003
+    client._menu_until = 0  # noqa: SLF001
+    await client._render_display()  # noqa: SLF001
+    assert not client.menu_active
+    display.set_visualization.assert_awaited_with(True)  # noqa: FBT003
+
+
 class TestPromoteNextMediaOnStmu:
     """STMu (decoder underrun) can race ahead of the STMd that normally promotes."""
 

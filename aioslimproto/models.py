@@ -165,6 +165,7 @@ class VisualisationType(Enum):
 
     NONE = "none"
     SPECTRUM_ANALYZER = "spectrum_analyzer"
+    SPECTRUM_SMALL = "spectrum_small"
     VU_METER_ANALOG = "vu_meter_analog"
     VU_METER_DIGITAL = "vu_meter_digital"
     WAVEFORM = "waveform"
