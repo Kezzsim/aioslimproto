@@ -1524,6 +1524,16 @@ def _stmp_payload(jiffies: int, elapsed_ms: int) -> bytes:
 class TestJiffies:
     """jiffies follows the player clock from its last STMt, whatever the stream does."""
 
+    @pytest.mark.asyncio
+    async def test_start_before_heartbeat_and_wrap(
+        self, live_client: SlimClient, now: list[float]
+    ) -> None:
+        """A reconnect before the first status must never pack the host Unix epoch."""
+        assert live_client.jiffies == 0
+        await live_client._process_stat(_stmt_payload(0xFFFFFFF0), received=0.0)  # noqa: SLF001
+        now[0] += 0.5
+        assert live_client.jiffies == 484
+
     @pytest.fixture
     def now(self, monkeypatch: pytest.MonkeyPatch) -> list[float]:
         """Freeze the client's clock; bump now[0] to let time pass."""

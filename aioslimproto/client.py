@@ -71,6 +71,7 @@ class SlimClient:
     """SLIMProto socket client."""
 
     _last_ir: tuple[int, int, int] | None = None
+    display_position: Callable[[str], float | None] | None = None
 
     def __init__(
         self,
@@ -345,8 +346,11 @@ class SlimClient:
 
     @property
     def jiffies(self) -> int:
-        """Return (realtime) epoch timestamp from player."""
-        return self._jiffies + int((time.time() - self._jiffies_timestamp) * 1000)
+        """Return 32-bit player time or zero before the first report."""
+        if not self._jiffies_timestamp:
+            return 0
+        elapsed = int((time.time() - self._jiffies_timestamp) * 1000)
+        return (self._jiffies + elapsed) & 0xFFFFFFFF
 
     # ------------------------------------------------------------------
     # LMS-compatible clock mapping and play points
@@ -947,12 +951,7 @@ class SlimClient:
                 await self.display_control.set_visualization(True)
         # temporary volume display
         if action == "show_volume":
-            if self.device_type in ("boom", "squeezebox2"):
-                await self.display_control.show_volume(self.volume_level)
-            else:
-                await self.display_control.set_lines(
-                    fullscreen=f"VOLUME {self.volume_level}"
-                )
+            await self._display_volume()
         elif self._menu_lines:
             await self.display_control.set_lines(*self._menu_lines)
         # temporary paused state display
@@ -966,7 +965,22 @@ class SlimClient:
                 first_line = artist
             if title := self.current_media.metadata.get("title"):
                 second_line = title
-            await self.display_control.set_lines(first_line, second_line)
+            if self._show_progress:
+                position = (
+                    self.display_position(self.player_id)
+                    if self.display_position
+                    else None
+                )
+                await self.display_control.set_lines(
+                    first_line,
+                    second_line,
+                    progress=(
+                        int(self.elapsed_seconds if position is None else position),
+                        int(self.current_media.metadata["duration"]),
+                    ),
+                )
+            else:
+                await self.display_control.set_lines(first_line, second_line)
         # player off/idle: show clock
         else:
             now = datetime.now().astimezone()
@@ -974,6 +988,27 @@ class SlimClient:
             if os.getenv("SLIMPROTO_CLOCK_FORMAT") == "12h":
                 time_str = now.strftime("%I:%M %p").lstrip("0")
             await self.display_control.set_lines(fullscreen=time_str)
+
+    async def _display_volume(self) -> None:
+        if self.device_type in ("boom", "squeezebox2"):
+            await self.display_control.show_volume(self.volume_level)
+        else:
+            await self.display_control.set_lines(
+                fullscreen=f"VOLUME {self.volume_level}"
+            )
+
+    @property
+    def _show_progress(self) -> bool:
+        """Use the Classic's LMS mode 5 overlay for timed VU playback."""
+        return bool(
+            self.device_type == "squeezebox2"
+            and self.state == PlayerState.PLAYING
+            and self.current_media
+            and self.current_media.metadata.get("duration")
+            and self.display_control.visualisation_type
+            == VisualisationType.VU_METER_DIGITAL
+            and not self.display_control.disabled
+        )
 
     async def _send_heartbeat(self) -> None:
         """Send periodic heartbeat message to player."""
@@ -985,7 +1020,13 @@ class SlimClient:
             # enabled on Squeezelite-ESP32 devices without displays
             if self._last_heartbeat > 1:
                 await self._render_display()
-            await asyncio.sleep(HEARTBEAT_INTERVAL)
+            if self._show_progress:
+                for second in range(HEARTBEAT_INTERVAL):
+                    await asyncio.sleep(1)
+                    if second + 1 < HEARTBEAT_INTERVAL and self._show_progress:
+                        await self._render_display()
+            else:
+                await asyncio.sleep(HEARTBEAT_INTERVAL)
 
     async def _socket_reader(self) -> None:
         """Handle incoming data from socket."""

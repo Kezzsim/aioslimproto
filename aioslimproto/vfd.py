@@ -36,6 +36,7 @@ def render_vfd(
     scroll: bool = False,
     viewport: int | None = None,
     font_dir: str | None = None,
+    progress: tuple[int, int] | None = None,
 ) -> tuple[Image.Image, Image.Image | None] | None:
     """Render the static screen and, when supported, a separate scrolling title."""
     if not (directory := font_dir or os.getenv("SLIMPROTO_FONT_DIR")):
@@ -84,4 +85,33 @@ def render_vfd(
             continue
         offset = max(0, (width - length) // 2) if fullscreen else 0
         result.paste(line, (offset, 0), line)
+        if row == 1 and progress and progress[1] > 0:
+            _progress(result, glyphs, visible, max(0, length), *progress)
     return result, scrolling
+
+
+def _progress(
+    image: Image.Image,
+    glyphs: tuple[Image.Image, ...],
+    visible: int,
+    artist_end: int,
+    elapsed: int,
+    duration: int,
+) -> None:
+    """Fit remaining time and a bar between the artist and the meter."""
+    elapsed = min(duration, max(0, elapsed))
+    minutes, seconds = divmod(duration - elapsed, 60)
+    x = visible
+    for char in reversed(f"-{minutes}:{seconds:02d}"):
+        glyph = glyphs[ord(char)]
+        x -= glyph.width
+        image.paste(glyph, (x, 0))
+        x -= glyphs[0].width
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((x - 3, 0, x, 11), fill=0)
+    left, right = artist_end + 6, x - 6
+    if right - left >= 12:
+        draw.rectangle((left, 2, right, 8), outline=255)
+        filled = round((right - left - 3) * elapsed / duration)
+        if filled:
+            draw.rectangle((left + 2, 4, left + 1 + filled, 6), fill=255)

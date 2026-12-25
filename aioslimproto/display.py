@@ -71,6 +71,8 @@ class SlimProtoDisplay:
     font_dir: str | None = None
     _reserved: int = 0
     _last_reserved: int = 0
+    _last_progress: tuple[int, int] | None = None
+    _scrolling: bool = False
     height: int = 32
     last_brightness: int = -1
     last_line_one: str = ""
@@ -125,11 +127,13 @@ class SlimProtoDisplay:
     async def clear(self) -> None:
         """Clear the display."""
         self.image = Image.new("1", (self.width, 32))
+        self._scrolling = False
         self.last_line_one = self.last_line_two = self.last_fullscreen_line = ""
         await self._render_display()
 
     async def show_volume(self, level: int) -> None:
         """Display a numeric level with a proportional bar on the second line."""
+        self._scrolling = False
         label = f"Volume: {level}"
         frame = await asyncio.to_thread(
             render_vfd, self.width, label, "", "", font_dir=self.font_dir
@@ -151,10 +155,12 @@ class SlimProtoDisplay:
         line_one: str = "",
         line_two: str = "",
         fullscreen: str = "",
+        *,
+        progress: tuple[int, int] | None = None,
     ) -> None:
         """Set (predefined) text lines on display."""
         content = (line_one, line_two, fullscreen)
-        if (
+        same_content = (
             self._last_reserved == self._reserved
             and self.image.width == self.width
             and content
@@ -163,7 +169,8 @@ class SlimProtoDisplay:
                 self.last_line_two,
                 self.last_fullscreen_line,
             )
-        ):
+        )
+        if same_content and self._last_progress == progress:
             return
         image = None
         scrolling = None
@@ -176,6 +183,7 @@ class SlimProtoDisplay:
                 scroll=self.native_scroll,
                 viewport=self.width - self._reserved,
                 font_dir=self.font_dir,
+                progress=progress,
             )
             if frame:
                 image, scrolling = frame
@@ -199,11 +207,17 @@ class SlimProtoDisplay:
                 size = 16 if vfd or len(line_two) <= self.width / 8 else 12
                 image.paste(font.render(line_two, size, self.width, 18), (0, 14))
         self.image = image
+        self._last_progress = progress
         self._last_reserved = self._reserved
         self.last_line_one, self.last_line_two, self.last_fullscreen_line = content
         if scrolling is not None:
-            await self._scroll_title(scrolling)
+            if self._scrolling and same_content:
+                await self._scroll_background()
+            else:
+                await self._scroll_title(scrolling)
+            self._scrolling = True
             return
+        self._scrolling = False
         await self._render_display()
 
     async def _scroll_title(self, title: Image.Image) -> None:
@@ -216,10 +230,15 @@ class SlimProtoDisplay:
         data = strip[: end * 4].ljust(end * 4, b"\0") + strip[: width * 4]
         pause = 1500 if self.player.device_type == "boom" else 3600
         header = struct.pack("!BBIIHHH", 1, 1, pause, 33, 2, 0, end)
-        background = self.image.transpose(Image.Transpose.TRANSPOSE).tobytes()
         for offset in range(0, len(data), 1280):
             chunk = struct.pack("!H", offset) + data[offset : offset + 1280]
             await self.player.send_frame(b"grfs", header + chunk)
+        await self._scroll_background()
+
+    async def _scroll_background(self) -> None:
+        """Refresh the fixed row without resetting the firmware's scroll position."""
+        width = self.image.width
+        background = self.image.transpose(Image.Transpose.TRANSPOSE).tobytes()
         await self.player.send_frame(
             b"grfg", struct.pack("!HH", 1, width - self._reserved) + background
         )

@@ -1,7 +1,7 @@
 """Regression checks for 32-row SlimProto hardware."""
 
 import struct
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from PIL import Image
 import pytest
@@ -9,6 +9,25 @@ import pytest
 from aioslimproto.display import SlimProtoDisplay
 from aioslimproto.models import VisualisationType
 from aioslimproto.visualisation import SpectrumAnalyser, VUMeter
+
+
+@pytest.mark.asyncio
+async def test_progress_does_not_restart_firmware_scroll() -> None:
+    """The changing time overlay only needs a background frame."""
+    client = Mock(device_type="squeezebox2", send_frame=AsyncMock())
+    display = SlimProtoDisplay(client, 320, VisualisationType.VU_METER_DIGITAL)
+    display.native_scroll = True
+    await display.set_visualization()
+    frame = Image.new("1", (320, 32)), Image.new("1", (400, 32))
+    with patch("aioslimproto.display.render_vfd", return_value=frame):
+        await display.set_lines("Artist", "Song", progress=(1, 60))
+        assert client.send_frame.await_args.args[0] == b"grfg"
+        client.send_frame.reset_mock()
+        await display.set_lines("Artist", "Song", progress=(2, 60))
+        await display.set_lines("Artist", "Song", progress=(2, 60))
+        client.send_frame.assert_awaited_once_with(
+            b"grfg", struct.pack("!HH", 1, 278) + bytes(1280)
+        )
 
 
 @pytest.mark.asyncio
