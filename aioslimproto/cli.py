@@ -124,6 +124,9 @@ def parse_value(
     if isinstance(raw_value, str):
         key = None
         value = raw_value
+        # LMS sync commands take a bare player MAC as a positional argument.
+        if re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", raw_value):
+            return raw_value.lower()
         if ":" in raw_value:
             # this is a key:value pair
             key, value = raw_value.split(":", 1)

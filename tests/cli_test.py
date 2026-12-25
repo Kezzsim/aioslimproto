@@ -18,11 +18,20 @@ from aioslimproto.cli import (
     CometDClient,
     SlimProtoCLI,
     _drop_empty_quality_fields,
+    parse_args,
     playlist_item_from_media_details,
 )
 from aioslimproto.client import SlimClient
 from aioslimproto.models import EventType, MediaDetails, PlayerState
 from aioslimproto.server import SlimServer
+
+
+def test_sync_player_address_is_positional() -> None:
+    """Keep an LMS sync peer address intact without changing tagged parameters."""
+    assert parse_args(["00:04:20:2A:C6:04", "menu:menu"]) == (
+        ["00:04:20:2a:c6:04"],
+        {"menu": "menu"},
+    )
 
 
 @pytest.fixture
